@@ -49,47 +49,47 @@ const sounds = {
   },
 };
 
-// ─── Speak helper ───
-// Smart voice selection — picks the warmest, most natural voice available
-let cachedVoice = null;
-function getBestVoice() {
-  if (cachedVoice) return cachedVoice;
-  const voices = window.speechSynthesis?.getVoices() || [];
-  if (!voices.length) return null;
-  // Ranked preference: natural-sounding female English voices across platforms
-  const preferred = [
-    // iOS / macOS premium voices (these sound genuinely good)
-    "Samantha", "Zoe", "Nicky", "Allison", "Ava", "Susan",
-    // Google voices (Android / Chrome)
-    "Google US English", "Google UK English Female",
-    // Microsoft voices (Windows / Edge)
-    "Microsoft Aria", "Microsoft Jenny", "Microsoft Zira",
-    // Fallback decent options
-    "Karen", "Moira", "Tessa", "Fiona", "Victoria",
-  ];
-  for (const name of preferred) {
-    const match = voices.find(v => v.name.includes(name) && v.lang.startsWith("en"));
-    if (match) { cachedVoice = match; return match; }
-  }
-  // Last resort: pick any English female-likely voice (heuristic: avoid "Male"/"David"/"Daniel" etc)
-  const english = voices.filter(v => v.lang.startsWith("en"));
-  const notMale = english.find(v => !/\b(male|david|daniel|james|mark|guy|fred)\b/i.test(v.name));
-  cachedVoice = notMale || english[0] || voices[0];
-  return cachedVoice;
-}
-// Preload voices (some browsers need this)
-if (typeof window !== "undefined" && window.speechSynthesis) {
-  window.speechSynthesis.getVoices();
-  window.speechSynthesis.onvoiceschanged = () => { cachedVoice = null; getBestVoice(); };
-}
+// ─── Speak helper (ElevenLabs with browser fallback) ───
+let currentAudio = null;
 
-function speak(text) {
+async function speak(text) {
+  // Stop any currently playing audio
+  if (currentAudio) {
+    currentAudio.pause();
+    currentAudio = null;
+  }
   if (typeof window !== "undefined" && window.speechSynthesis) {
     window.speechSynthesis.cancel();
+  }
+
+  try {
+    const response = await fetch('/api/speak', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+
+    if (response.ok) {
+      const audioBlob = await response.blob();
+      const audioUrl = URL.createObjectURL(audioBlob);
+      currentAudio = new Audio(audioUrl);
+      currentAudio.play();
+      currentAudio.onended = () => {
+        URL.revokeObjectURL(audioUrl);
+        currentAudio = null;
+      };
+      return;
+    }
+  } catch (e) {
+    console.warn('ElevenLabs TTS failed, using browser fallback:', e);
+  }
+
+  // Fallback to browser speech synthesis
+  if (typeof window !== "undefined" && window.speechSynthesis) {
     const u = new SpeechSynthesisUtterance(text);
-    const voice = getBestVoice();
-    if (voice) u.voice = voice;
-    u.rate = 0.85; u.pitch = 1.08; u.volume = 1;
+    u.rate = 0.85;
+    u.pitch = 1.08;
+    u.volume = 1;
     window.speechSynthesis.speak(u);
   }
 }

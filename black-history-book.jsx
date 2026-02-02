@@ -51,22 +51,34 @@ const sounds = {
 
 // ─── Speak helper (ElevenLabs with browser fallback) ───
 let currentAudio = null;
+let speakAbortController = null;
 
-async function speak(text) {
-  // Stop any currently playing audio
+function stopSpeaking() {
   if (currentAudio) {
     currentAudio.pause();
     currentAudio = null;
   }
+  if (speakAbortController) {
+    speakAbortController.abort();
+    speakAbortController = null;
+  }
   if (typeof window !== "undefined" && window.speechSynthesis) {
     window.speechSynthesis.cancel();
   }
+}
+
+async function speak(text) {
+  // Stop any currently playing audio
+  stopSpeaking();
+
+  speakAbortController = new AbortController();
 
   try {
     const response = await fetch('/api/speak', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ text }),
+      signal: speakAbortController.signal,
     });
 
     if (response.ok) {
@@ -81,6 +93,7 @@ async function speak(text) {
       return;
     }
   } catch (e) {
+    if (e.name === 'AbortError') return; // Intentionally aborted
     console.warn('ElevenLabs TTS failed, using browser fallback:', e);
   }
 
@@ -727,12 +740,17 @@ function StoryView({ person, onClose, onCollect, isCollected }) {
   useEffect(() => { if (scrollRef.current) scrollRef.current.scrollTop = 0; }, [step]);
 
   useEffect(() => {
-    if (step < 4) speak(person.story[step].text);
-    else if (step === 4) speak(person.feeling);
-    else if (step === 5) speak(person.wouldYou);
-    else if (step === 6) speak(`Today's word is ${person.vocab.word}. ${person.vocab.definition}`);
-    else if (step === 7 && !quizRevealed) speak(person.quiz.question);
-    return () => { if (window.speechSynthesis) window.speechSynthesis.cancel(); };
+    let cancelled = false;
+    const doSpeak = async () => {
+      if (cancelled) return;
+      if (step < 4) speak(person.story[step].text);
+      else if (step === 4) speak(person.feeling);
+      else if (step === 5) speak(person.wouldYou);
+      else if (step === 6) speak(`Today's word is ${person.vocab.word}. ${person.vocab.definition}`);
+      else if (step === 7 && !quizRevealed) speak(person.quiz.question);
+    };
+    doSpeak();
+    return () => { cancelled = true; stopSpeaking(); };
   }, [step, person, quizRevealed]);
 
   const next = () => { if (step < totalSteps - 1) { sounds.chime(); setStep(s => s + 1); } };

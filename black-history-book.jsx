@@ -1,42 +1,48 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { start as ToneStart, Synth, PolySynth } from "tone";
 
 // ─── Colors ───
 const catColors = { Hero: "#E8A838", Leader: "#5B8C5A", Scientist: "#8B5DAF", Artist: "#D4625B" };
 
-// ─── Sound engine ───
+// ─── Sound engine (lazy-loaded) ───
 let audioReady = false;
+let Tone = null;
+
 const initAudio = async () => {
   if (!audioReady) {
-    await ToneStart();
-    audioReady = true;
+    try {
+      Tone = await import("tone");
+      await Tone.start();
+      audioReady = true;
+    } catch (e) {
+      console.warn("Audio init failed:", e);
+    }
   }
 };
 
 const sounds = {
   pop: () => {
-    if (!audioReady) return;
-    const s = new Synth({ oscillator: { type: "sine" }, envelope: { attack: 0.005, decay: 0.15, sustain: 0, release: 0.1 }, volume: -12 }).toDestination();
+    if (!audioReady || !Tone) return;
+    const s = new Tone.Synth({ oscillator: { type: "sine" }, envelope: { attack: 0.005, decay: 0.15, sustain: 0, release: 0.1 }, volume: -12 }).toDestination();
     s.triggerAttackRelease("E5", "16n");
     setTimeout(() => s.dispose(), 500);
   },
   chime: () => {
-    if (!audioReady) return;
-    const s = new Synth({ oscillator: { type: "triangle" }, envelope: { attack: 0.01, decay: 0.3, sustain: 0, release: 0.2 }, volume: -14 }).toDestination();
+    if (!audioReady || !Tone) return;
+    const s = new Tone.Synth({ oscillator: { type: "triangle" }, envelope: { attack: 0.01, decay: 0.3, sustain: 0, release: 0.2 }, volume: -14 }).toDestination();
     s.triggerAttackRelease("G5", "8n");
     setTimeout(() => { s.triggerAttackRelease("B5", "8n"); }, 120);
     setTimeout(() => s.dispose(), 800);
   },
   celebrate: () => {
-    if (!audioReady) return;
-    const s = new PolySynth(Synth, { oscillator: { type: "triangle" }, envelope: { attack: 0.01, decay: 0.4, sustain: 0.05, release: 0.3 }, volume: -10 }).toDestination();
+    if (!audioReady || !Tone) return;
+    const s = new Tone.PolySynth(Tone.Synth, { oscillator: { type: "triangle" }, envelope: { attack: 0.01, decay: 0.4, sustain: 0.05, release: 0.3 }, volume: -10 }).toDestination();
     s.triggerAttackRelease(["C5", "E5", "G5"], "4n");
     setTimeout(() => s.triggerAttackRelease(["E5", "G5", "C6"], "4n"), 250);
     setTimeout(() => s.dispose(), 1500);
   },
   complete: () => {
-    if (!audioReady) return;
-    const s = new PolySynth(Synth, { oscillator: { type: "triangle" }, envelope: { attack: 0.01, decay: 0.5, sustain: 0.1, release: 0.4 }, volume: -8 }).toDestination();
+    if (!audioReady || !Tone) return;
+    const s = new Tone.PolySynth(Tone.Synth, { oscillator: { type: "triangle" }, envelope: { attack: 0.01, decay: 0.5, sustain: 0.1, release: 0.4 }, volume: -8 }).toDestination();
     const chords = [["C5","E5","G5"], ["D5","F5","A5"], ["E5","G5","B5"], ["F5","A5","C6"]];
     chords.forEach((ch, i) => setTimeout(() => s.triggerAttackRelease(ch, "4n"), i * 300));
     setTimeout(() => s.dispose(), 2500);
